@@ -12,7 +12,7 @@ One job: obey the NIM speed limit so your client never sees it.
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/miztertea/nim-proxy/badge)](https://scorecard.dev/viewer/?uri=github.com/miztertea/nim-proxy)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/13484/badge)](https://www.bestpractices.dev/projects/13484)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Container: GHCR](https://img.shields.io/badge/container-ghcr.io-2496ED?logo=docker&logoColor=white)](https://github.com/miztertea/nim-proxy/pkgs/container/nim-proxy)
+[![Container: GHCR](https://img.shields.io/badge/container-ghcr.io-2496ED?logo=docker&logoColor=white)](https://github.com/xyhw/nim-proxy/pkgs/container/nim-proxy)
 
 <img src="docs/assets/dashboard-overview.png" alt="The nim-proxy dashboard: Overview tab" width="850">
 
@@ -21,11 +21,11 @@ One job: obey the NIM speed limit so your client never sees it.
 <div align="center">
 
 > **中文定制分支** — 本 fork 在上游 [miztertea/nim-proxy](https://github.com/miztertea/nim-proxy) v0.6.6 基础上增加了：
-> - 🇨🇳 简体中文界面（449 条消息全量翻译，通过上游 locale-v1 校验器）
-> - 🕐 历史数据默认保留 7 天（上游默认 30 天）
+> - 简体中文界面（449 条消息全量翻译，通过本仓库 locale-v1 校验器）
+> - 默认展示窗口和历史数据保留期均为 7 天（上游均为 30 天）
 >
 > 其余功能（dashboard、settings、governor、多用户、流式透传）与上游一致。
-> 追踪上游更新：`git fetch origin && git rebase origin/main`
+> 追踪上游更新：`git fetch upstream && git rebase upstream/main`
 
 </div>
 
@@ -53,11 +53,11 @@ This tool is **not** designed to circumvent NVIDIA's terms of service. It maximi
 
 **1. Get API keys.** Sign up at [build.nvidia.com](https://build.nvidia.com) (free, keys look like `nvapi-…`; each account needs a unique email and phone number). You'll paste keys into the setup wizard — never into a file.
 
-**2. Run the proxy.** The published image is multi-arch, signed, and ~5 MB, with hardened defaults and persistent history:
+**2. Run the proxy.** The Chinese `zh` image is a ~5 MB `linux/amd64` build with hardened defaults and persistent history. Manual publishing runs the Rust and locale tests plus the image smoke test before pushing; it does not provide the upstream formal release's multi-arch, cosign signature, or SBOM:
 
 ```sh
 docker run -d --name nim-proxy -p 127.0.0.1:8000:8000 -v nim-proxy-data:/data \
-  ghcr.io/miztertea/nim-proxy:latest
+  ghcr.io/xyhw/nim-proxy:zh
 ```
 
 With a checkout you can use compose (`docker compose up -d`), build from source (`docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build`), or skip Docker entirely (`cargo run --release`). The `.env` file is optional and holds only container-level vars — see [Configuration](#configuration).
@@ -165,7 +165,7 @@ Every line chart has a hover crosshair with a per-series tooltip; every table is
 
 **Time ranges & history.** Persisted server history drives every analytical
 tab. The default view follows now across the configured default time range
-(30 days by default), so a new server grows naturally from its first sample
+(7 days by default in this fork), so a new server grows naturally from its first sample
 instead of opening on an empty recent slice. The same global selection follows
 you through Overview, Models, Clients, Reliability, and Capacity. Presets
 include 1h/6h/24h/7d/30d and **All time**; a custom range or the pause
@@ -173,7 +173,7 @@ control freezes the analytical time range while current operational values marke
 **Now** keep refreshing. Exact totals do not depend on chart point density.
 
 The default time range and data retention are separate Server settings. Both
-default to 30 days; retention may be longer than the default view, and `0`
+default to 7 days in this fork; retention may be longer than the default view, and `0`
 means unlimited. A finite retention window cannot be shorter than the default
 view. Real history size depends on metric and label cardinality—the old
 fixed-size estimate was wrong—so monitor the displayed history-file size for
@@ -291,7 +291,9 @@ contract is NVIDIA NIM's, and nim-proxy passes it through.
 
 ### Supply chain
 
-The build and release path is hardened to the OpenSSF baseline (scored weekly by the [Scorecard badge](https://scorecard.dev/viewer/?uri=github.com/miztertea/nim-proxy) above): every GitHub Actions step is SHA-pinned, CI runs **CodeQL** static analysis, workflow linting (`actionlint` + `zizmor`), dependency review, and `cargo-deny` (advisories on every PR plus a weekly audit), and the untrusted-byte parsers are **fuzzed** weekly. Releases are signed with keyless [cosign](https://docs.sigstore.dev/): the multi-arch image carries a signature, SLSA build provenance, and an SPDX SBOM, and the downloadable tarballs + SBOM each ship a `.sigstore.json` bundle you can check with `cosign verify-blob` (the exact command is in every release's notes). Published `v*` tags are protected against retagging.
+The upstream build and release path is hardened to the OpenSSF baseline (scored weekly by the [Scorecard badge](https://scorecard.dev/viewer/?uri=github.com/miztertea/nim-proxy) above): every GitHub Actions step is SHA-pinned, CI runs **CodeQL** static analysis, workflow linting (`actionlint` + `zizmor`), dependency review, and `cargo-deny` (advisories on every PR plus a weekly audit), and the untrusted-byte parsers are **fuzzed** weekly. Upstream releases are signed with keyless [cosign](https://docs.sigstore.dev/): the multi-arch image carries a signature, SLSA build provenance, and an SPDX SBOM, and the downloadable tarballs + SBOM each ship a `.sigstore.json` bundle you can check with `cosign verify-blob` (the exact command is in every release's notes). Published upstream `v*` tags are protected against retagging.
+
+The manually published Chinese `zh` image has a narrower contract: it is `linux/amd64` only and does not include cosign signing, SLSA provenance, or an SBOM. Use `zh-<commit-sha>` or the image digest when you need an immutable deployment reference.
 
 ## Operations
 
@@ -381,9 +383,9 @@ config block is ignored. The config store remains schema v1; the new server
 locale defaults to `en-US`, and each user's optional locale defaults to no
 override.
 
-The 0.6.6 interface ships in `en-US` only. Locale preference and server-default
-API contracts are present for forward compatibility, but the only installed
-production locale is `en-US`; the generated `en-XA` pseudolocale is test-only.
+Upstream 0.6.6 ships its interface in `en-US` only. This fork installs both
+`en-US` and `zh-CN`, while the server default remains `en-US`; the generated
+`en-XA` pseudolocale is test-only.
 
 ## FAQ & limitations
 
