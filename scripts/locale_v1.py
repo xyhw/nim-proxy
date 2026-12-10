@@ -3,7 +3,7 @@
 
 Stdlib only, like the other scripts here.
 
-    python3 scripts/locale_v1.py path/to/de-DE.json
+    python3 scripts/locale_v1.py src/web/locales/zh-CN.json
     python3 scripts/locale_v1.py --all
     python3 scripts/locale_v1.py --selftest
 
@@ -53,6 +53,7 @@ INLINE_OPEN = {"{b}"}
 INLINE_CLOSE = {"{/b}"}
 INLINE_TOKEN = re.compile(r"\{/?b\}")
 PLACEHOLDER = re.compile(r"\{[^{}]*\}")
+PRODUCTION_CATALOGS = {"en-US": "Source", "zh-CN": "Machine"}
 
 
 def placeholders(text: str) -> set:
@@ -199,18 +200,32 @@ def public_projection_text(source: dict) -> str:
 
 
 def production_locale_problems(locale_names: list[str]) -> list:
-    """Production embeds exactly en-US; generated en-XA never ships."""
-    unsupported = sorted({name for name in locale_names if name != "en-US"})
-    return [
+    """Require exactly the approved production catalogs; en-XA never ships."""
+    expected = set(PRODUCTION_CATALOGS)
+    actual = set(locale_names)
+    problems = [
         (
-            "production-pseudolocale",
-            f"production locale registry contains {name}; only en-US may ship",
+            "production-locale-missing",
+            f"production locale registry is missing {name}",
         )
-        for name in unsupported
+        for name in sorted(expected - actual)
     ]
+    for name in sorted(actual - expected):
+        check = "production-pseudolocale" if name == "en-XA" else "production-locale"
+        problems.append((
+            check,
+            f"production locale registry contains unsupported {name}",
+        ))
+    return problems
 
 
-def catalog_text_problems(raw: str, name: str, rich: bool) -> list:
+def catalog_text_problems(
+    raw: str,
+    name: str,
+    rich: bool,
+    locale: str = "en-US",
+    state: str = "Source",
+) -> list:
     """Preserve JSON pairs so duplicate ids and authored order stay observable."""
     class Pairs(list):
         pass
@@ -240,15 +255,15 @@ def catalog_text_problems(raw: str, name: str, rich: bool) -> list:
         return problems + [("catalog-schema", f"{name}: catalog must be an object")]
     top = dict(root)
     expected_top = {"locale", "messages", "state"} if rich else {"locale", "messages"}
-    if set(top) != expected_top or top.get("locale") != "en-US":
+    if set(top) != expected_top or top.get("locale") != locale:
         problems.append((
             "catalog-schema",
             f"{name}: top-level catalog schema is invalid",
         ))
-    if rich and top.get("state") != "Source":
+    if rich and top.get("state") != state:
         problems.append((
             "catalog-schema",
-            f"{name}: rich source state must be Source",
+            f"{name}: rich catalog state must be {state}",
         ))
     messages = top.get("messages")
     if not isinstance(messages, Pairs):
@@ -373,18 +388,55 @@ def selftest() -> int:
         else:
             print(f"  ok  {want:28} trips {want}")
 
-    production_checks = {
-        check
-        for check, _ in production_locale_problems(["en-US", "en-XA"])
-    }
-    if "production-pseudolocale" not in production_checks:
-        failures.append(
-            "production-pseudolocale: expected check "
-            "'production-pseudolocale', got "
-            f"{sorted(production_checks) or 'nothing'}"
+    production_cases = [
+        ("production-locales", ["en-US", "zh-CN"], None),
+        (
+            "production-pseudolocale",
+            ["en-US", "zh-CN", "en-XA"],
+            "production-pseudolocale",
+        ),
+        ("production-locale-missing", ["en-US"], "production-locale-missing"),
+    ]
+    for label, names, want in production_cases:
+        checks = {check for check, _ in production_locale_problems(names)}
+        if want is None:
+            if checks:
+                failures.append(f"{label}: expected valid locales, got {sorted(checks)}")
+            else:
+                print(f"  ok  {label:28} passes")
+        elif want not in checks:
+            failures.append(
+                f"{label}: expected check {want!r}, got {sorted(checks) or 'nothing'}"
+            )
+        else:
+            print(f"  ok  {label:28} trips {want}")
+
+    rich_cases = [
+        ("catalog-rich-schema", "xx-XX", "Machine", None),
+        ("catalog-rich-identity", "en-US", "Source", "catalog-schema"),
+    ]
+    for label, locale, state, want in rich_cases:
+        raw = (
+            '{"locale":"xx-XX","state":"Machine","messages":{'
+            '"app.greeting":{"en":"Hello","hash":"185f8db3"}}}'
         )
-    else:
-        print("  ok  production-pseudolocale    trips production-pseudolocale")
+        checks = {
+            check
+            for check, _ in catalog_text_problems(
+                raw, f"{label}.json", True, locale, state
+            )
+        }
+        if want is None:
+            if checks:
+                failures.append(f"{label}: expected valid schema, got {sorted(checks)}")
+            else:
+                print(f"  ok  {label:28} passes")
+        elif want not in checks:
+            failures.append(
+                f"{label}: expected check {want!r}, got {sorted(checks) or 'nothing'}"
+            )
+        else:
+            print(f"  ok  {label:28} trips {want}")
 
     text_cases = {
         "catalog-duplicate-id": (
@@ -418,7 +470,13 @@ def selftest() -> int:
         for f in failures:
             print("  -", f)
         return 1
-    total = len(expected) + len(projection_cases) + 1 + len(text_cases)
+    total = (
+        len(expected)
+        + len(projection_cases)
+        + len(production_cases)
+        + len(rich_cases)
+        + len(text_cases)
+    )
     print(f"\nselftest ok — {total} cases, every check observed to fail")
     return 0
 
@@ -467,17 +525,35 @@ def main() -> int:
             source["messages"],
             load(public_path),
         )
-        production_names = [
-            path.stem
-            for path in sorted((ROOT / "src/web/locales").glob("*.json"))
-        ]
+        production_paths = sorted((ROOT / "src/web/locales").glob("*.json"))
+        production_names = [path.stem for path in production_paths]
         production_names += [
             path.stem.removeprefix("setup-")
             for path in sorted((ROOT / "locales").glob("*.json"))
         ]
         problems += production_locale_problems(production_names)
+        for path in production_paths:
+            if path.stem == "en-US":
+                continue
+            expected_state = PRODUCTION_CATALOGS.get(path.stem)
+            if expected_state is None:
+                continue
+            relative = str(path.relative_to(ROOT))
+            problems += catalog_text_problems(
+                path.read_text(), relative, True, path.stem, expected_state
+            )
+            problems += validate(source, load(path), relative)
     for path in targets:
-        problems += catalog_text_problems(path.read_text(), path.name, True)
+        expected_state = PRODUCTION_CATALOGS.get(path.stem)
+        if expected_state is None:
+            problems.append((
+                "production-locale",
+                f"{path.name}: unsupported production locale {path.stem}",
+            ))
+            continue
+        problems += catalog_text_problems(
+            path.read_text(), path.name, True, path.stem, expected_state
+        )
         problems += validate(source, load(path), path.name)
 
     if problems:
