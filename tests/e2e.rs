@@ -4022,10 +4022,10 @@ async fn dashboard_range_contract_defaults_validates_and_requires_auth() {
     let defaulted: serde_json::Value = response.json().await.unwrap();
     let from = defaulted["window"]["requested_from"].as_u64().unwrap();
     let to = defaulted["window"]["requested_to"].as_u64().unwrap();
-    assert_eq!(to - from, 30 * 86_400);
+    assert_eq!(to - from, 7 * 86_400);
     assert_eq!(defaulted["window"]["following_now"], true);
-    assert_eq!(defaulted["window"]["default_window_days"], 30);
-    assert_eq!(defaulted["window"]["retention_days"], 30);
+    assert_eq!(defaulted["window"]["default_window_days"], 7);
+    assert_eq!(defaulted["window"]["retention_days"], 7);
 
     let response = client()
         .get(proxy.url("/api/dashboard"))
@@ -4061,8 +4061,8 @@ async fn dashboard_now_contract_uses_current_pool_config_and_registry() {
     assert_eq!(body["lanes"], 3);
     assert_eq!(body["rpms"], serde_json::json!([40, 40, 40]));
     assert_eq!(body["capacity_rpm"], 120);
-    assert_eq!(body["default_window_days"], 30);
-    assert_eq!(body["retention_days"], 30);
+    assert_eq!(body["default_window_days"], 7);
+    assert_eq!(body["retention_days"], 7);
     assert_eq!(body["slo_target_percent"], 99.9);
     assert!(body["history_revision"].as_u64().is_some());
     assert_eq!(
@@ -4768,6 +4768,12 @@ async fn setup_wizard_claims_the_proxy() {
         &[("nvapi-key", 40)],
     )
     .await;
+
+    let stored: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(proxy.data_dir.join("config.json")).unwrap())
+            .unwrap();
+    assert_eq!(stored["history"]["days"], 7);
+    assert_eq!(stored["dashboard"]["default_window_days"], 7);
 
     // Credentials file is owner-only.
     let mode = std::fs::metadata(proxy.data_dir.join("config.json"))

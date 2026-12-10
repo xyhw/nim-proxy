@@ -1225,7 +1225,10 @@ mod tests {
     fn server_ui_fixture() -> ServerSettings {
         ServerSettings {
             base_url: "https://integrate.api.nvidia.com".into(),
-            dashboard: DashboardCfg::default(),
+            dashboard: DashboardCfg {
+                default_window_days: 30,
+                slo_target_percent: 99.9,
+            },
             default_locale: "en-US".into(),
             governor: GovernorCfg {
                 enabled: true,

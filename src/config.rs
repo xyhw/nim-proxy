@@ -252,7 +252,7 @@ fn default_history_days() -> u64 {
     7
 }
 fn default_dashboard_window_days() -> u64 {
-    30
+    7
 }
 fn default_slo_target_percent() -> f64 {
     99.9
@@ -638,6 +638,8 @@ mod tests {
         assert_eq!(sc.client_auth.mode, Mode::Keyed, "fail closed by default");
         assert!(sc.governor.enabled);
         assert!(sc.superuser().is_none(), "no users -> setup mode");
+        assert_eq!(sc.history.days, 7);
+        assert_eq!(sc.dashboard.default_window_days, 7);
         validate(&sc).expect("a fresh store is valid");
     }
 
@@ -705,8 +707,8 @@ mod tests {
     #[test]
     fn dashboard_defaults_are_backward_compatible() {
         let sc: StoredConfig = serde_json::from_str(r#"{"version":1}"#).unwrap();
-        assert_eq!(sc.history.days, 30);
-        assert_eq!(sc.dashboard.default_window_days, 30);
+        assert_eq!(sc.history.days, 7);
+        assert_eq!(sc.dashboard.default_window_days, 7);
         assert_eq!(sc.dashboard.slo_target_percent, 99.9);
         validate(&sc).unwrap();
     }
@@ -721,6 +723,10 @@ mod tests {
         );
         sc.history.days = 0;
         validate(&sc).unwrap();
+
+        sc.history.days = 30;
+        sc.dashboard.default_window_days = 30;
+        validate(&sc).expect("explicit legacy 30/30 settings remain valid");
     }
 
     #[test]
@@ -731,7 +737,7 @@ mod tests {
             validate(&sc).unwrap_err(),
             "default_window_days must be >= 1"
         );
-        sc.dashboard.default_window_days = 30;
+        sc.dashboard.default_window_days = 7;
         for target in [0.0, -1.0, 100.1, f64::NAN] {
             sc.dashboard.slo_target_percent = target;
             assert_eq!(

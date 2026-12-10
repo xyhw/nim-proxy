@@ -766,7 +766,7 @@ mod dashboard_lock_tests {
         let revision = AtomicU64::new(7);
         let snapshot = dashboard_config_snapshot(&store, &revision);
 
-        assert_eq!(snapshot.default_window_days, 30);
+        assert_eq!(snapshot.default_window_days, 7);
         assert_eq!(snapshot.config_revision, 7);
         assert!(
             store.try_lock().is_ok(),
